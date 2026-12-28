@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+# clasp settings hold your script ID and sign-in
+.clasp.json
+.clasprc.json
+# real emails for local testing
+private/
+*.eml

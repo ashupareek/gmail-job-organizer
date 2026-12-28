@@ -1,0 +1,10 @@
+{
+  "name": "gmail-job-organizer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Labels job application emails in Gmail and lists them in a Google Sheet",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node tests/classifier.test.js && node tests/regressions.test.js && node tests/organizer.test.js && node tests/extraction.test.js && node tests/tracker.test.js"
+  }
+}
