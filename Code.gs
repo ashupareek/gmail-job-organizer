@@ -827,7 +827,9 @@ function decodePart_(data, charset) {
       while (s.length % 4) s += '=';
       bytes = Utilities.base64DecodeWebSafe(s);
     }
-    return Utilities.newBlob(bytes).getDataAsString(charset || 'UTF-8');
+    // Many senders declare the wrong character set, so UTF-8 goes first and the declared one is the fallback.
+    const utf8 = Utilities.newBlob(bytes).getDataAsString('UTF-8');
+    return utf8.indexOf('\ufffd') < 0 || !charset || /^utf-?8$/i.test(charset) ? utf8 : Utilities.newBlob(bytes).getDataAsString(charset);
   } catch (e) {
     try { return Utilities.newBlob(bytes).getDataAsString(); } catch (e2) { return ''; }
   }
@@ -1033,9 +1035,9 @@ const TRACK = {
   // Not an application when it is in the subject.
   notAppliedSubject: /\bjob alert|\bnew jobs?\b|\bthis job is a match\b|\bnew job opportunities\b|\baccount (?:created|exists)\b|\bcreating your profile\b|\bright role for you\b|\bwork at a startup\b|\bjob opportunities\b|\bcomplete our\b.*\bsurvey\b|\bfeedback\b|\banonymous survey\b|\bprivacy notice\b|\bcandidate profile$|^continue to apply\b/i,
   // Follow-ups about an application already sent. They never count as a new one.
-  followUp: /\bthank(?:s| you) again for applying\b|\bfollow[- ]?up on your application\b|\b(?:an )?update (?:to|on|about|regarding) your\b|\bstill (?:reviewing|under review|active)\b|\breminder\b|\bapplication was viewed\b|\bwaitlisted\b|\bverify your email\b|\bkeep track of your application\b|\bfinish your [\w ]{0,30}application\b|\breasonable accommodation/i,
+  followUp: /\bthank(?:s| you) again for applying\b|\bfollow[- ]?up on your application\b|\b(?:an )?update (?:to|on|about|regarding) your\b|\bstill (?:reviewing|under review|active)\b|\breminder\b|\bapplication was viewed\b|\bwaitlisted\b|\bverify your email\b|\bjob description for\b|\bkeep track of your application\b|\bfinish your [\w ]{0,30}application\b|\breasonable accommodation/i,
   offer: /\b(?:pleased|excited|happy|delighted|thrilled) to (?:extend|offer)(?: you)?(?: an?| the| our)?(?: \w+){0,3} (?:offer|position|role|job)\b|\bcongratulations\b[^.!?\n]{0,80}\boffer\b/i,
-  roleWord: /\b(?:engineer(?:ing|s)?|developer|programmer|architect|analyst|scientist|swe|sde|sdet|mts|smts|intern|internship|designer|administrator|consultant|specialist|technician|technologist|coder|full[- ]?stack|front[- ]?end|back[- ]?end|devops|tech lead|team lead|associate)\b/i,
+  roleWord: /\b(?:engineer(?:ing|s)?|eng|developer|programmer|architect|analyst|scientist|swe|sde|sdet|mts|smts|intern|internship|designer|administrator|consultant|specialist|technician|technologist|coder|full[- ]?stack|front[- ]?end|back[- ]?end|devops|tech lead|team lead|associate)\b/i,
   notCompany: /^(?:you|us|our|your|we|it|me|them|this|that|the|a|an|role|position|job|jobs|team|our team|the team|this role|this position|the position|application|applications|your application|career|careers|recruiting|recruitment|recruiter|talent|hiring|hr|human resources|system|workday|workable|automation user|notification|notifications|update|status|interest|time|review|next steps?|remote|hybrid|united states|usa|no-?reply|early career|colleague zone|people|support|today|linkedin|icims|greenhouse|lever|ashby|job board|via bob|team|human|careers account|yc company|no reply|y combinator|myhr|workwear|indeed|the role|this opportunity|talent community|inc|llc|ltd|corp|corporation|co)$/i,
 };
 
@@ -1133,9 +1135,10 @@ function findCompany_(addr, from, subject, text, me) {
   if (/^(?:mail|email|notify|noreply|careers|jobs|hr|recruiting|recruitment|talent)$/.test(org)) org = '';
 
   const cands = [];
+  let where = 'sender';
   const push = function (name, rank) {
     name = tidyCompany_(name);
-    if (name && !(me && name.split(' ')[0] === me)) cands.push({ name: name, rank: rank });
+    if (name && !(me && name.split(' ')[0] === me)) cands.push({ name: name, rank: rank, where: where, sender: where === 'sender' });
   };
 
   const vendor = RULES.assessmentDomains.some(function (x) { return domain === x || domain.slice(-(x.length + 1)) === '.' + x; });
@@ -1144,7 +1147,7 @@ function findCompany_(addr, from, subject, text, me) {
   if (d && !(vendor && !/\btalent|recruit|hiring/i.test(d)) && d.indexOf('@') !== 0 && !/\S@\S/.test(d) && !/^workday|workday[.]|do[ _-]?not[ _-]?reply|\bvia\b/i.test(d)) {
     d = d.split('/')[0].trim();
     let trusted = false, m;
-    const strip = /(?:^(?:careers|hr)\s+|\s*@\s*icims\s*$|\s*\([^)]*\)\s*$|[\s,–-]*\b(?:hiring team|talent acquisition(?: (?:team|group|notification))?|global talent acquisition|talent(?: team| partners?)?|recruit(?:ing|ment)(?: (?:team|system|department))?|careers?(?: team)?|career opportunities|human resources|people (?:team|services|department)|hiring|job board|notifications?|hr(?: system)?|hcm|recruiter|talenthub|people|workday(?: system)?|via workday)\s*$)/i;
+    const strip = /(?:^(?:careers|hr)\s+|\s*@\s*icims\s*$|\s*\([^)]*\)\s*$|[\s,–-]*\b(?:hiring team|talent acquisition(?: (?:team|group|notification))?|global talent acquisition|talent(?: team| partners?)?|recruit(?:ing|ment)(?: (?:team|system|department))?|careers?(?: team)?|career opportunities|human resources|staffing(?: team)?|people (?:team|services|department)|hiring|job board|notifications?|hr(?: system)?|hcm|recruiter|talenthub|people|workday(?: system)?|via workday)\s*$)/i;
     if ((m = d.match(/^(?:the )?(?:recruit(?:ing|ment)|talent(?: acquisition)?|hiring)(?: team)?\s+(?:at|[–-])\s+(.+)$/i)) || (m = d.match(/^talent acquisition(?: team)?\s+(?:[–-]\s*)?(.+)$/i))) { d = m[1]; trusted = true; }
     for (let i = 0; i < 3 && strip.test(d); i++) { d = d.replace(strip, '').trim(); trusted = true; }
     if (/\bteam$/i.test(d)) { d = d.replace(/\s*\bteam$/i, ''); trusted = true; }
@@ -1156,6 +1159,7 @@ function findCompany_(addr, from, subject, text, me) {
   }
 
   // Subject line
+  where = 'subject';
   let m;
   const S = [
     /\bapplication for ([A-Z][\w&. ]{1,30})'s .{3,90} (?:role|position|opening)\b/,
@@ -1180,6 +1184,7 @@ function findCompany_(addr, from, subject, text, me) {
   }
 
   // Body
+  where = 'body';
   const t = text.slice(0, 900);
   const NAME = "((?:The )?[A-Z0-9][\\w&.'+/-]*(?:,? (?:&|of|and|the|for|[A-Z0-9][\\w&.'+/-]*)){0,5})";
   const B = [
@@ -1206,7 +1211,12 @@ function findCompany_(addr, from, subject, text, me) {
     best = cands.filter(function (c) { const k = companyKey_(c.name); return k.length > 2 && (org.indexOf(k) === 0 || k.indexOf(org) === 0); })[0] || null;
   }
   best = best || cands[0] || null;
-  if (org && ALIAS[org] && (!best || companyKey_(best.name) === org)) best = { name: ALIAS[org], rank: 5.8 };
+  // Several other mentions beat a sender name that never appears in the email ("Rock FOC" writing about Redfin).
+  if (best && best.sender && org && companyKey_(best.name).indexOf(org) !== 0 && (subject + ' ' + text).toLowerCase().indexOf(best.name.toLowerCase()) < 0) {
+    const others = cands.filter(function (c) { return !c.sender && c.where === 'subject' && cands.some(function (b) { return b.where === 'body' && sameCompany_(b.name, c.name); }); });
+    if (others.length) best = others[0];
+  }
+  if (org && ALIAS[org]) best = { name: ALIAS[org], rank: 5.8 };
   if (best && /^[A-Z]{2,4}$/.test(best.name) && ALIAS[best.name.toLowerCase()]) best = { name: ALIAS[best.name.toLowerCase()], rank: best.rank };
   if (!best && org) best = { name: org.length <= 4 ? org.toUpperCase() : org.charAt(0).toUpperCase() + org.slice(1), rank: 2 };
   return { name: best ? best.name : '', org: org, rank: best ? best.rank : 0, vendor: vendor };
@@ -1216,7 +1226,7 @@ function findCompany_(addr, from, subject, text, me) {
 const ALIAS = {
   ms: 'Morgan Stanley', lm: 'Lockheed Martin', lmco: 'Lockheed Martin', pae: 'Amentum', uhg: 'UnitedHealth Group', wgu: 'Western Governors University',
   usbank: 'U.S. Bank', cardinalhealth: 'Cardinal Health', oneoncology: 'OneOncology', mpc: 'Marathon Petroleum', radiancetech: 'Radiance Technologies',
-  hclglobal: 'HCL Global Systems', td: 'TD Bank', ghr: 'Bank of America', jpmc: 'JPMorgan Chase', gs: 'Goldman Sachs', bny: 'BNY',
+  hclglobal: 'HCL Global Systems', sgainc: 'Software Guidance & Assistance', td: 'TD Bank', ghr: 'Bank of America', jpmc: 'JPMorgan Chase', gs: 'Goldman Sachs', bny: 'BNY',
 };
 
 function tidyCompany_(s) {
@@ -1240,14 +1250,17 @@ function tidyCompany_(s) {
 function findRole_(subject, text, raw, company) {
   const t = text.slice(0, 1000);
   const X = '([^.!?\\n]{3,120}?|[^!?\\n]{3,120}?)';
+  // A comma ends a title only when a sentence goes on after it. "Software Engineer, Platform" is all title.
+  const STOP = ",(?= (?:and|we|we're|we've|our|you|your|please|as|if|but|it|it's|this|that|so|which|has|was|is|are|thank|thanks|one|there|here|at|in our|i)\\b)";
   const T = [
-    '\\b(?:position|role|job|opening|opportunity) (?:of|as|for|titled):? (?:an? )?' + X + '(?= (?:at|with|here|and|has|was|position|role|opening|job)\\b|,(?= [a-z])|[!;]|\\. |\\n|$)',
+    '\\b(?:position|role|job|opening|opportunity) (?:of|as|for|titled):? (?:an? )?' + X + '(?= (?:at|with|here|and|has|was|position|role|opening|job)\\b|' + STOP + '|[!;]|\\. |\\n|$)',
     '\\b(?:for|to|in|of|about|regarding|from) (?:the|our|an?|this)(?: open)? ' + X + ' (?:role|position|opening|opportunity|job|requisition|vacancy)\\b',
-    '\\bapplication for:? (?:the |our |an? )?' + X + '(?= (?:at|with|and (?:will|we|our|are|is|look|appreciate|thank|the)|has|was|is|role|position|here)\\b|,(?= [a-z])|[!;]|\\. |\\n|$)',
+    '\\bapplication (?:for:?|to(?= (?:the|our|an?) )) (?:the |our |an? )?' + X + '(?= (?:at|with|and (?:will|we|our|are|is|look|appreciate|thank|the)|has|was|is|role|position|here)\\b|' + STOP + '|[!;]|\\. |\\n|$)',
     '\\bapplication to be an? ' + X + ' at\\b',
-    '\\b(?:apply|applying|applied) (?:for|to)(?: the| our| an?)? ' + X + '(?= (?:at|with|and (?:will|we|our|are|is|look|appreciate|thank|the)|role|position|opening|here)\\b|,(?= [a-z])|[!;]|\\. |\\n|$)',
+    '\\b(?:apply|applying|applied) (?:for|to)(?: the| our| an?)? ' + X + '(?= (?:at|with|and (?:will|we|our|are|is|look|appreciate|thank|the)|role|position|opening|here)\\b|' + STOP + '|[!;]|\\. |\\n|$)',
     "\\bfor [A-Z][\\w&. ]{1,30}'s " + X + ' (?:role|position|opening|opportunity)\\b',
     '\\b(?:interest in|to) (?:the |our )?' + X + ' (?:role|position|opening|opportunity)\\b',
+    '\\b(?:interest in|joining us as|joining our team as) (?:the |our |an? )?' + X + '(?= (?:at|with|here)\\b|' + STOP + '|[!;]|\\. |\\.?\\n|\\.?$)',
   ];
   for (let i = 0; i < T.length; i++) {
     const re = new RegExp(T[i], 'gi');
@@ -1257,15 +1270,16 @@ function findRole_(subject, text, raw, company) {
   const p = raw.slice(0, 3000).match(/(?:^|\n)\s*(?:position|job title|role|job)\s*:\s*([^\n]{3,110})/i);
   if (p) { const r = tidyRole_(p[1], company); if (r) return r; }
   // Subject: "Your application for ROLE at COMPANY", "ROLE | COMPANY", "COMPANY - ROLE - Application Received"
-  const sm = subject.match(/\b(?:application|applying|applied|role|opportunity|interview|next steps)(?: received)?(?: (?:for|to|as)|:)(?: the| our| an?)? (.+?)(?: (?:at|with|@) .+)?$/i);
-  if (sm) { const r = tidyRole_(sm[1], company); if (r) return r; }
+  const sm = subject.match(/\b(?:application|applying|applied|role|opportunity|interview|next steps)(?: has been received| received)?(?: (?:for|to|as)|:)(?: the| our| an?)? (.+?)(?: (?:at|with|@) .+)?$/i);
+  if (sm) { const r = tidyRole_(sm[1].replace(/\s+(?:role|position|opening|job)?\s*\b(?:has|have|was|is)\b.*$/i, ''), company); if (r) return r; }
   const seg = subject.split(/\s*[|:]\s*|\s+[-–—]+\s+/);
   for (let i = 0; i < seg.length; i++) { const r = tidyRole_(seg[i], company); if (r) return r; }
   return '';
 }
 
 function tidyRole_(s, company) {
-  s = decodeEntities_(String(s || '')).replace(/[*_"“”]/g, '').replace(/\s+/g, ' ').trim();
+  s = decodeEntities_(String(s || '')).replace(/[*_"“”\u200b-\u200f]/g, '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^.{2,40}?\band our (?=\S)/i, '');
   s = s.replace(/^.*\b(?:application|applying|apply|applied|interest|update)\b.{0,12}\b(?:for|to|in)\b (?:the |our |an? )?/i, '');
   s = s.replace(/^.{2,30}?\s+\|\s+(?=\S)/, '').replace(/^(?:[\w&.]+ )?and the /i, '').replace(/^(?:role|position|job)\b[\s:]+/i, '').replace(/^the(?=[A-Z])/, '').replace(/\s+through \S+$/i, '').replace(/\s+(?:After|Unfortunately|We|Thank)\s.*$/, '').replace(/^[\w&.]+ for the /i, '').replace(/\s*:\s*\d[\d-]+$/, '');
   if (company) {
@@ -1280,13 +1294,18 @@ function tidyRole_(s, company) {
        .replace(/[\s,;:\-–(]+$/, '').replace(/^[\s,;:\-–)]+/, '');
   if ((s.match(/\(/g) || []).length > (s.match(/\)/g) || []).length) s += ')';
   if (s.length < 3 || s.length > 110 || !TRACK.roleWord.test(s)) return '';
-  if (/\b(?:you|your|we|our|us|thank|thanks|received|recruit\w*|resume|reviewing|please|team will|appreciate|your application|application (?:for|to|has|was|is|status|update|received))\b|^application\b/i.test(s)) return '';
+  s = s.replace(/^listed below:?\s*/i, '').replace(/^job application:.*?[-–]\s*(?=(?:JREQ|JR|REQ|RQ|R)?\d{4,})/i, '').replace(/^(?:JREQ|JR|REQ|RQ|R)\d{4,}\s+/, '').replace(/\s*\([A-Z]?\d{5,}\).*$/, '')
+       .replace(/^(?:online )?technical assessment\s+/i, '').replace(/([a-z)])\s*\.$/, '$1')
+       .replace(/^following job:\s*/i, '').replace(/^position\s*\(\s*(?:\d{4,}\s+)?(.+?)\s*\)$/i, '$1').replace(/^\[([^\]]+)\]$/, '$1').replace(/^\[([^\]]+)$/, '$1')
+       .replace(/\s*\(\s*(?:Req|R?\d{4,})\.?\s*\)/gi, '').replace(/[,\s]+requisition number$/i, '').replace(/\s+Even though\b.*$/, '');
+  // "US" at the end of a title is a place, not the word "us"
+  if (/\b(?:you|your|we|our|us|thank|thanks|received|recruit\w*|resume|reviewing|please|team will|appreciate|your application|application (?:for|to|has|was|is|status|update|received))\b|^application\b/i.test(s.replace(/\bUS\b/g, ''))) return '';
   return s;
 }
 
 // ============================== TRACKER: ONE ROW PER APPLICATION ==============================
 
-const COMPANY_TAIL = /^(?:inc|incorporated|llc|ltd|limited|corp|corporation|co|company|companies|pbc|lp|llp|plc|gmbh|group|holdings?|technologies|technology|tech|systems?|solutions|services|software|labs?|ai|health|usa|us|global|international|worldwide|hq|io|com|the|and|of|operations|consulting|recruiting|careers|job|advertisements)$/;
+const COMPANY_TAIL = /^(?:inc|incorporated|llc|ltd|limited|corp|corporation|co|company|companies|pbc|lp|llp|plc|gmbh|group|holdings?|technologies|technology|tech|systems?|technolog|solutions|services|software|labs?|ai|health|usa|us|global|international|worldwide|hq|io|com|the|and|of|operations|consulting|recruiting|careers|job|advertisements)$/;
 
 function companyTokens_(name) {
   const t = String(name || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/\.(?=\w)/g, ' ').replace(/['.]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
@@ -1331,6 +1350,15 @@ function roleMatch_(a, b) {
   const small = Math.min(ta.length, tb.length), big = Math.max(ta.length, tb.length);
   if (common === small && small >= 2 && (small >= 3 || big - small <= 1)) return 2;
   return common / (ta.length + tb.length - common) >= 0.7 ? 2 : 0;
+}
+
+/** True when one title holds every word of the other. A level (II, Senior) may be missing on one side but not differ. */
+function roleWithin_(a, b) {
+  const ta = uniq_(roleKey_(a).split(' ')).filter(Boolean), tb = uniq_(roleKey_(b).split(' ')).filter(Boolean);
+  const lv = function (t) { return t.filter(function (w) { return LEVEL.test(w); }).sort().join(' '); };
+  if (lv(ta) && lv(tb) && lv(ta) !== lv(tb)) return false;
+  const small = ta.length <= tb.length ? ta : tb, big = small === ta ? tb : ta;
+  return small.length >= 2 && small.every(function (w) { return big.indexOf(w) >= 0; });
 }
 
 const H = 36e5, D = 24 * H;   // an hour and a day in milliseconds
@@ -1405,6 +1433,9 @@ function buildApplications_(events) {
           if (twin) hit = { a: twin };
         }
         if (!hit && open.length === 1 && !e.jobId && !(open[0].role && e.role)) hit = { a: open[0] };
+        // "Software Engineer" on the receipt and "Software Engineer, Platform" on the rejection
+        if (!hit) hit = open.filter(function (a) { return a.applied && !(e.jobId && a.jobIds.length) && roleWithin_(a.role, e.role); })
+          .sort(function (x, y) { return y.role.length - x.role.length || x.applied - y.applied; }).map(function (a) { return { a: a }; })[0] || null;
       } else {
         hit = pick(open, e, 2) || pick(open.slice().reverse(), e, 1) || (open.length === 1 ? { a: open[0] } : null);
       }
